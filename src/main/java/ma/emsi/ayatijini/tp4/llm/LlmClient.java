@@ -15,6 +15,8 @@ import dev.langchain4j.rag.content.retriever.ContentRetriever;
 import dev.langchain4j.rag.content.retriever.EmbeddingStoreContentRetriever;
 import dev.langchain4j.rag.query.router.LanguageModelQueryRouter;
 import dev.langchain4j.rag.query.router.QueryRouter;
+import dev.langchain4j.rag.query.transformer.CompressingQueryTransformer;
+import dev.langchain4j.rag.query.transformer.QueryTransformer;
 import dev.langchain4j.service.AiServices;
 import dev.langchain4j.service.TokenStream;
 import dev.langchain4j.store.embedding.EmbeddingStore;
@@ -125,8 +127,9 @@ public class LlmClient implements Serializable {
     }
 
     /**
-     * Phase 2 du RAG : un ContentRetriever par document, et le LM choisit dans quel(s) document(s)
-     * chercher les informations pour répondre à la question (routage).
+     * Phase 2 du RAG : la question est d'abord transformée en tenant compte de la conversation ; ensuite,
+     * avec un ContentRetriever par document, le LM choisit dans quel(s) document(s) chercher les informations
+     * pour répondre à la question (routage).
      */
     private RetrievalAugmentor creerRetrievalAugmentor(ChatModel modelRag) {
         ContentRetriever retrieverCours = creerContentRetriever(magasinsEmbeddings.getMagasinCours());
@@ -141,7 +144,12 @@ public class LlmClient implements Serializable {
                 + "thé à la menthe, épices, pâtisseries et traditions des repas");
         QueryRouter queryRouter = new LanguageModelQueryRouter(modelRag, descriptions);
 
+        // Avant le routage et la recherche, la question est réécrite par le LM en tenant compte de l'historique
+        // de la conversation ("à quoi c'est comparé ?" devient une question qui a un sens toute seule).
+        QueryTransformer queryTransformer = new CompressingQueryTransformer(modelRag);
+
         return DefaultRetrievalAugmentor.builder()
+                .queryTransformer(queryTransformer)
                 .queryRouter(queryRouter)
                 .build();
     }
