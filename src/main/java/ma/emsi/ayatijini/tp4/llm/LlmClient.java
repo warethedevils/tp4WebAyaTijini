@@ -1,17 +1,31 @@
 package ma.emsi.ayatijini.tp4.llm;
 
 import dev.langchain4j.data.message.SystemMessage;
+import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.memory.ChatMemory;
 import dev.langchain4j.memory.chat.MessageWindowChatMemory;
+import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.StreamingChatModel;
 import dev.langchain4j.model.chat.response.ChatResponse;
+import dev.langchain4j.model.google.genai.GoogleGenAiChatModel;
 import dev.langchain4j.model.google.genai.GoogleGenAiStreamingChatModel;
+import dev.langchain4j.rag.DefaultRetrievalAugmentor;
+import dev.langchain4j.rag.RetrievalAugmentor;
+import dev.langchain4j.rag.content.retriever.ContentRetriever;
+import dev.langchain4j.rag.content.retriever.EmbeddingStoreContentRetriever;
+import dev.langchain4j.rag.query.router.LanguageModelQueryRouter;
+import dev.langchain4j.rag.query.router.QueryRouter;
 import dev.langchain4j.service.AiServices;
 import dev.langchain4j.service.TokenStream;
+import dev.langchain4j.store.embedding.EmbeddingStore;
+import jakarta.annotation.PostConstruct;
 import jakarta.enterprise.context.Dependent;
 import jakarta.inject.Inject;
 
 import java.io.Serializable;
+import java.time.Duration;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -31,6 +45,8 @@ public class LlmClient implements Serializable {
      * La clé n'est jamais écrite dans le code.
      */
     private static final String NOM_VARIABLE_CLE = "GEMINI_KEY";
+
+    private static final String NOM_MODELE = "gemini-3.5-flash-lite";
 
     /**
      * Le rôle système que l'utilisateur a choisi pour l'assistant IA.
@@ -63,9 +79,18 @@ public class LlmClient implements Serializable {
     private transient AtomicLong totalTokensSession;
 
     /**
-     * Crée le modèle qui représente le LLM, la mémoire de la conversation et l'assistant.
+     * Magasins d'embeddings des documents utilisés pour le RAG (ingestion faite une fois pour l'application).
      */
-    public LlmClient() {
+    @Inject
+    private MagasinsEmbeddings magasinsEmbeddings;
+
+    /**
+     * Crée le modèle qui représente le LLM, la mémoire de la conversation et l'assistant, avec le RAG.
+     * Ce code n'est pas dans le constructeur car il utilise le bean injecté magasinsEmbeddings,
+     * qui n'est pas encore injecté pendant l'exécution du constructeur.
+     */
+    @PostConstruct
+    void init() {
         // Récupère la clé secrète du LLM dans la variable d'environnement
         String llmKey = System.getenv(NOM_VARIABLE_CLE);
         if (llmKey == null || llmKey.isBlank()) {
@@ -76,7 +101,18 @@ public class LlmClient implements Serializable {
         // Le modèle qui représente le LLM, en version "streaming" (création avec le pattern "builder")
         StreamingChatModel model = GoogleGenAiStreamingChatModel.builder()
                 .apiKey(llmKey)
-                .modelName("gemini-3.5-flash-lite")
+                .modelName(NOM_MODELE)
+                .logRequestsAndResponses(true)
+                .build();
+
+        // Modèle "ordinaire" (sans streaming) pour les décisions prises pendant le RAG (routage) :
+        // ces réponses courtes ne sont pas affichées à l'utilisateur.
+        ChatModel modelRag = GoogleGenAiChatModel.builder()
+                .apiKey(llmKey)
+                .modelName(NOM_MODELE)
+                .temperature(0.0)
+                .timeout(Duration.ofSeconds(60))
+                .logRequestsAndResponses(true)
                 .build();
 
         // Création de l'assistant, avec une mémoire qui garde jusqu'à 20 messages
@@ -84,6 +120,38 @@ public class LlmClient implements Serializable {
         this.assistant = AiServices.builder(Assistant.class)
                 .streamingChatModel(model)
                 .chatMemory(chatMemory)
+                .retrievalAugmentor(creerRetrievalAugmentor(modelRag))
+                .build();
+    }
+
+    /**
+     * Phase 2 du RAG : un ContentRetriever par document, et le LM choisit dans quel(s) document(s)
+     * chercher les informations pour répondre à la question (routage).
+     */
+    private RetrievalAugmentor creerRetrievalAugmentor(ChatModel modelRag) {
+        ContentRetriever retrieverCours = creerContentRetriever(magasinsEmbeddings.getMagasinCours());
+        ContentRetriever retrieverCuisine = creerContentRetriever(magasinsEmbeddings.getMagasinCuisine());
+
+        Map<ContentRetriever, String> descriptions = new HashMap<>();
+        descriptions.put(retrieverCours,
+                "Support de cours sur l'intelligence artificielle : fine-tuning des modèles de langage, "
+                + "RAG (Retrieval-Augmented Generation), embeddings et LangChain4j");
+        descriptions.put(retrieverCuisine,
+                "Document sur la cuisine marocaine : plats traditionnels (tajine, couscous, harira, pastilla), "
+                + "thé à la menthe, épices, pâtisseries et traditions des repas");
+        QueryRouter queryRouter = new LanguageModelQueryRouter(modelRag, descriptions);
+
+        return DefaultRetrievalAugmentor.builder()
+                .queryRouter(queryRouter)
+                .build();
+    }
+
+    private ContentRetriever creerContentRetriever(EmbeddingStore<TextSegment> magasin) {
+        return EmbeddingStoreContentRetriever.builder()
+                .embeddingStore(magasin)
+                .embeddingModel(magasinsEmbeddings.getEmbeddingModel())
+                .maxResults(2)
+                .minScore(0.5)
                 .build();
     }
 
