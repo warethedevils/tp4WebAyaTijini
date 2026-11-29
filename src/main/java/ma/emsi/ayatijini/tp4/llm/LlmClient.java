@@ -142,7 +142,11 @@ public class LlmClient implements Serializable {
         descriptions.put(retrieverCuisine,
                 "Document sur la cuisine marocaine : plats traditionnels (tajine, couscous, harira, pastilla), "
                 + "thé à la menthe, épices, pâtisseries et traditions des repas");
-        QueryRouter queryRouter = new LanguageModelQueryRouter(modelRag, descriptions);
+        QueryRouter routageDocuments = new LanguageModelQueryRouter(modelRag, descriptions);
+        // Pas de RAG du tout si la question ne porte sur aucun des 2 documents (par exemple "Bonjour")
+        QueryRouter queryRouter = new QueryRouterAvecOuSansRag(modelRag,
+                "l'intelligence artificielle (RAG, fine-tuning, embeddings, LangChain4j) ou la cuisine marocaine",
+                routageDocuments);
 
         // Avant le routage et la recherche, la question est réécrite par le LM en tenant compte de l'historique
         // de la conversation ("à quoi c'est comparé ?" devient une question qui a un sens toute seule).
