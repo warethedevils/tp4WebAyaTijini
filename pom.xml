@@ -13,7 +13,22 @@
         <maven.compiler.release>25</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <jakarta.jakartaee-web-api.version>11.0.0</jakarta.jakartaee-web-api.version>
+        <primefaces.version>16.0.1</primefaces.version>
+        <langchain4j.version>1.24.1</langchain4j.version>
     </properties>
+
+    <!-- Le BOM de LangChain4j fixe la version de toutes les dépendances LangChain4j (y compris les "beta") -->
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>dev.langchain4j</groupId>
+                <artifactId>langchain4j-bom</artifactId>
+                <version>${langchain4j.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
 
     <dependencies>
         <!-- API Jakarta EE : fournie par le serveur d'application (Payara) -->
@@ -22,6 +37,25 @@
             <artifactId>jakarta.jakartaee-web-api</artifactId>
             <version>${jakarta.jakartaee-web-api.version}</version>
             <scope>provided</scope>
+        </dependency>
+
+        <!-- Composants JSF PrimeFaces -->
+        <dependency>
+            <groupId>org.primefaces</groupId>
+            <artifactId>primefaces</artifactId>
+            <version>${primefaces.version}</version>
+        </dependency>
+
+        <!-- LangChain4j -->
+        <dependency>
+            <groupId>dev.langchain4j</groupId>
+            <artifactId>langchain4j</artifactId>
+        </dependency>
+
+        <!-- API de Gemini avec LangChain4j -->
+        <dependency>
+            <groupId>dev.langchain4j</groupId>
+            <artifactId>langchain4j-google-genai</artifactId>
         </dependency>
     </dependencies>
 
